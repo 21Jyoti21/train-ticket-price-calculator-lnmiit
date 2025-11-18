@@ -11,14 +11,14 @@ class PricingStrategy(ABC):
     @abstractmethod
     def calculate_price(
         self,
-        ticket_type: TicketType
+        ticket_type: TicketType,
         coach_type: CoachType,
         number_of_passengers: int,
         from_station: str,
         to_station: str,
         stations: list[str],
-    ) Decimal:
-        pass
+    )-> Decimal:
+            pass
 
 
 class FixPricingStrategy(PricingStrategy):
@@ -181,9 +181,11 @@ class DistanceBasedPricingStrategy(PricingStrategy):
             self.base_rate_per_km
             * self.coach_multiplier[coach_type]
             * self.ticket_multiplier[ticket_type]
+            * number_of_passengers
+            * distance
         )
 
-        return -total_price
+        return total_price
 
 
 class PremiumStationPricingStrategy(PricingStrategy):
@@ -316,7 +318,30 @@ class PremiumStationPricingStrategy(PricingStrategy):
             ValueError: If premium surcharge is not between 0.0 and 1.0
             ValueError: If premium station not in station_distances
         """
-        pass
+        self.cumulative_distances: dict[str, Decimal] = {}
+        self.station_order: dict[str, int] = {}
+        cumulative = Decimal("0")
+
+        for index, (station, distance_from_prev) in enumerate(station_distances):
+            cumulative += distance_from_prev
+            self.cumulative_distances[station] = cumulative
+            self.station_order[station] = index
+
+        self.base_rate_per_km = (
+            base_rate_per_km
+            if base_rate_per_km is not None
+            else self.DEFAULT_BASE_RATE_PER_KM
+        )
+        self.coach_multiplier = (
+            coach_multiplier
+            if coach_multiplier is not None
+            else self.DEFAULT_COACH_MULTIPLIER.copy()
+        )
+        self.ticket_multiplier = (
+            ticket_multiplier
+            if ticket_multiplier is not None
+            else self.DEFAULT_TICKET_MULTIPLIER.copy()
+        )
 
     def calculate_price(
         self,
@@ -351,4 +376,23 @@ class PremiumStationPricingStrategy(PricingStrategy):
             ValueError: If station not found
             ValueError: If reverse route (to_station comes before from_station)
         """
+        distance = abs(
+            self.cumulative_distances[to_station]
+            - self.cumulative_distances[from_station]
+        )
+
+        total_price = (
+            self.base_rate_per_km
+            * self.coach_multiplier[coach_type]
+            * self.ticket_multiplier[ticket_type]
+            * number_of_passengers
+            * distance
+        )
+
+        from_surcharge=total_price* self.premium_stations.get(from_station, 0)
+        to_surcharge = total_price * self.premium_stations.get(to_station, 0)
+
+        total= (total_price + from_surcharge + to_surcharge) * number_of_passengers
+
+        return total
         pass
